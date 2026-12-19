@@ -9,7 +9,9 @@ export type Comparison = {
 };
 
 type SideEntry = { state: DmiState; index: number };
-type Row = { left?: SideEntry; right?: SideEntry; status: string };
+type Row =
+    | { left?: SideEntry; right: SideEntry; status: string }
+    | { left: SideEntry; right?: undefined; status: string };
 
 function alignStates(original: Dmi, modified: Dmi) {
     const byKey = new Map<string, { entries: SideEntry[]; consumed: number }>();
@@ -149,7 +151,7 @@ export function CompareView({ original, modified }: Comparison) {
                     {sizeChanged && <div className="diffStatus">Frame size changed</div>}
                     {(all ? rows : rows.filter(row => row.status)).map(row => (
                         <React.Fragment
-                            key={row.right ? "right-" + row.right.index : "left-" + row.left!.index}
+                            key={(row.right ? "right-" : "left-") + (row.right ?? row.left).index}
                         >
                             {row.status && (
                                 <div className="diffStatus" data-status={row.status}>

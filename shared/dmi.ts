@@ -26,6 +26,12 @@ export const DirNames = [
 
 type Hotspot = [number, number] | null | undefined;
 
+export const defaultFrameSize = 32;
+export const validDirs = [1, 4, 8];
+const defaultDelay = 1;
+const millisecondsPerTick = 100;
+const base64Chunk = 8192;
+
 export interface StateMetadata {
     name: string;
     loop: number;
@@ -82,8 +88,8 @@ export async function loadRgba(source: string | Uint8Array) {
 
 function pngUrl(data: Uint8Array) {
     let binary = "";
-    for (let i = 0; i < data.length; i += 8192)
-        binary += String.fromCharCode(...data.subarray(i, i + 8192));
+    for (let i = 0; i < data.length; i += base64Chunk)
+        binary += String.fromCharCode(...data.subarray(i, i + base64Chunk));
     return pngPrefix + btoa(binary);
 }
 
@@ -154,7 +160,6 @@ export function splitImage(image: Image, width: number, height: number) {
     return { frames, columns, rows };
 }
 
-// The extension host and each webview allocate IDs independently.
 const sessionPrefix = Math.random().toString(36).slice(2);
 let nextStateId = 0;
 
@@ -192,6 +197,15 @@ export class DmiState implements StateMetadata {
 
     get framecount() {
         return this.frames.length / this.dirs;
+    }
+    get animated() {
+        return this.framecount > 1;
+    }
+    delayAt(frame: number) {
+        return this.delays[frame] ?? defaultDelay;
+    }
+    frameDelays() {
+        return Array.from({ length: this.framecount }, (_, i) => this.delayAt(i));
     }
     get width() {
         return this.frames[0].width;
@@ -231,14 +245,14 @@ export class DmiState implements StateMetadata {
         return DmiState.fromMetadata(this, this.frames.slice(), this.id);
     }
 
-    set_dirs(dirs: number) {
+    setDirs(dirs: number) {
         const frames: Image[] = [];
         for (let time = 0; time < this.framecount; time++) {
             for (let dir = 0; dir < dirs; dir++)
                 frames.push(
                     dir < this.dirs
                         ? this.frames[time * this.dirs + dir]
-                        : DmiState.empty_frame(this.width, this.height)
+                        : DmiState.emptyFrame(this.width, this.height)
                 );
         }
         this.dirs = dirs;
@@ -246,10 +260,10 @@ export class DmiState implements StateMetadata {
         this.previews.clear();
     }
 
-    set_framecount(count: number) {
+    setFramecount(count: number) {
         const { width, height } = this;
         this.frames = resizeArray(this.frames, count * this.dirs, () =>
-            DmiState.empty_frame(width, height)
+            DmiState.emptyFrame(width, height)
         );
         if (this.delays.length) this.delays = resizeArray(this.delays, count, () => 1);
         if (this.hotspots) {
@@ -259,7 +273,7 @@ export class DmiState implements StateMetadata {
         this.previews.clear();
     }
 
-    static empty_frame(width: number, height: number) {
+    static emptyFrame(width: number, height: number) {
         const pixels = new Uint8Array(width * height * 4).fill(192);
         for (let i = 3; i < pixels.length; i += 4) pixels[i] = 0;
         return rgbaImage(width, height, pixels);
@@ -267,14 +281,14 @@ export class DmiState implements StateMetadata {
 
     async preview(dir: Dirs, animate = true) {
         const offset = this.directionIndex(dir);
-        if (!animate || this.framecount === 1) return frameUrl(this.frames[offset]);
+        if (!animate || !this.animated) return frameUrl(this.frames[offset]);
         let url = this.previews.get(offset);
         if (!url) {
             const frames = Array.from(
                 { length: this.framecount },
                 (_, i) => Uint8Array.from(pixelsOf(this.frames[i * this.dirs + offset])).buffer
             );
-            const delays = frames.map((_, i) => (this.delays[i] ?? 1) * 100);
+            const delays = frames.map((_, i) => this.delayAt(i) * millisecondsPerTick);
             url = pngUrl(new Uint8Array(UPNG.encode(frames, this.width, this.height, 0, delays)));
             this.previews.set(offset, url);
         }
@@ -340,10 +354,10 @@ export class Dmi {
         let text = "# BEGIN DMI\nversion = " + Dmi.version + "\n";
         text += "\twidth = " + this.width + "\n\theight = " + this.height + "\n";
         for (const state of this.states) {
-            text += "state = " + escape_state_name(state.name) + "\n";
+            text += "state = " + escapeStateName(state.name) + "\n";
             text += "\tdirs = " + state.dirs + "\n\tframes = " + state.framecount + "\n";
-            if (state.framecount > 1 && state.delays.length)
-                text += "\tdelay = " + state.delays.join() + "\n";
+            if (state.animated && state.delays.length)
+                text += "\tdelay = " + state.frameDelays().join() + "\n";
             if (state.loop) text += "\tloop = " + state.loop + "\n";
             if (state.rewind) text += "\trewind = 1\n";
             if (state.movement) text += "\tmovement = 1\n";
@@ -363,7 +377,7 @@ export class Dmi {
         const columns = Math.max(1, Math.ceil(Math.sqrt(frames.length)));
         const width = columns * this.width;
         const height = Math.max(1, Math.ceil(frames.length / columns)) * this.height;
-        const data = pixelsOf(DmiState.empty_frame(width, height));
+        const data = pixelsOf(DmiState.emptyFrame(width, height));
         frames.forEach((frame, i) =>
             blit(
                 frame,
@@ -479,7 +493,7 @@ export class Dmi {
         if (header !== "# BEGIN DMI") throw Error("Missing DMI metadata header.");
         if (version !== "version = " + Dmi.version) throw Error("Invalid DMI version.");
 
-        const dmi = new Dmi(32, 32);
+        const dmi = new Dmi(defaultFrameSize, defaultFrameSize);
         const counts = new Map<DmiState, number>();
         let state: DmiState | undefined;
         for (const line of lines) {
@@ -490,7 +504,7 @@ export class Dmi {
             if (key === "width") dmi.width = Number(value);
             else if (key === "height") dmi.height = Number(value);
             else if (key === "state") {
-                state = new DmiState(unescape_state_name(value));
+                state = new DmiState(unescapeStateName(value));
                 dmi.states.push(state);
             } else {
                 if (!state) throw Error("State metadata appears before the state name.");
@@ -544,7 +558,7 @@ export class Dmi {
                 count === undefined ||
                 !Number.isSafeInteger(count) ||
                 count < 1 ||
-                ![1, 4, 8].includes(entry.dirs) ||
+                !validDirs.includes(entry.dirs) ||
                 index + count * entry.dirs > capacity
             )
                 throw Error("Invalid frame count or dimensions in state " + entry.name);
@@ -558,11 +572,11 @@ export class Dmi {
     }
 }
 
-export function escape_state_name(value: string) {
+function escapeStateName(value: string) {
     return '"' + value.replace(/["\\]/g, character => "\\" + character) + '"';
 }
 
-export function unescape_state_name(value: string) {
+function unescapeStateName(value: string) {
     if (value === "null") return "";
     if (!value.startsWith('"') || !value.endsWith('"')) throw Error("Invalid DMI state name.");
     return value.slice(1, -1).replace(/\\(["\\])/g, "$1");

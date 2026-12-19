@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { DmiState, Dirs, Dmi, loadRgba, splitImage, stateKey } from "../../shared/dmi";
 import { moveBefore, range, sortStateOrder } from "../../shared/batch";
 import { EditableField, IconButton, SpriteImage } from "./components";
 import { BatchBar, editingText, SelectionMenu, useSelection, useSelectionMenu } from "./selection";
 import { copyState, quantity, pastedImages, pasteState, useBatchClipboard } from "./clipboard";
 import { useReorder } from "./reorder";
+import { commonDelay, formatDelay, setStatesDelay, singleFrameMessage } from "../../shared/delay";
+import { askDelay, changedMessage, confirmStateChange, findUsages, notify } from "./host";
 
 type StateListProps = {
     dmi: Dmi;
@@ -15,6 +17,7 @@ type StateListProps = {
     onOpen: (id: string) => void;
     sortRequested: boolean;
     consumeSortRequest: () => void;
+    dreamLens?: boolean;
 };
 
 function stateWithFrame(name: string, frame: DmiState["frames"][number]) {
@@ -31,7 +34,8 @@ export const StateList: React.FC<StateListProps> = ({
     pushUpdate,
     onOpen,
     sortRequested,
-    consumeSortRequest
+    consumeSortRequest,
+    dreamLens = false
 }) => {
     const visible = useMemo(() => {
         const query = filterString.toLowerCase();
@@ -47,8 +51,21 @@ export const StateList: React.FC<StateListProps> = ({
         }
         return result;
     }, [dmi]);
-    const selection = useSelection(visible, readOnly ? undefined : remove, i => dmi.states[i].id);
+    const selection = useSelection(
+        visible,
+        readOnly ? undefined : () => void deleteSelected(),
+        i => dmi.states[i].id
+    );
     const { selected } = selection;
+    const latest = useRef({ dmi, selected });
+    latest.current = { dmi, selected };
+
+    function unchanged() {
+        const before = latest.current;
+        return () =>
+            latest.current.dmi === before.dmi &&
+            latest.current.selected.join() === before.selected.join();
+    }
     const menu = useSelectionMenu(selection);
     const reorder = useReorder(visible, move, "states");
 
@@ -65,6 +82,59 @@ export const StateList: React.FC<StateListProps> = ({
             verb + " " + quantity(selected.length, "state")
         );
         selection.replace([]);
+    }
+
+    async function deleteSelected() {
+        if (readOnly || !selected.length) return;
+        const stillUnchanged = unchanged();
+        const names = selected.map(i => dmi.states[i].name);
+        if (!(await confirmStateChange("delete", names, dreamLens))) return;
+        if (!stillUnchanged()) return notify.warn(changedMessage);
+        remove();
+    }
+
+    async function rename(i: number, name: string) {
+        const state = dmi.states[i];
+        if (name === state.name) return;
+        const stillUnchanged = unchanged();
+        if (!(await confirmStateChange("rename", [state.name], dreamLens))) return;
+        if (!stillUnchanged()) return notify.warn(changedMessage);
+        const renamed = state.clone();
+        renamed.name = name;
+        update(
+            dmi.states.map((item, index) => (i === index ? renamed : item)),
+            "Rename state"
+        );
+    }
+
+    async function setDelay() {
+        if (readOnly || !selected.length) return;
+        const stillUnchanged = unchanged();
+        const animated = selected.map(i => dmi.states[i]).filter(state => state.animated);
+        if (!animated.length) return notify.warn(singleFrameMessage);
+        const delays = animated.map(commonDelay);
+        const value =
+            delays[0] !== undefined && delays.every(delay => delay === delays[0])
+                ? formatDelay(delays[0])
+                : "";
+        const delay = await askDelay(value, animated.length);
+        if (delay === undefined) return;
+        if (!stillUnchanged()) return notify.warn(changedMessage);
+        const result = setStatesDelay(dmi, selected, delay);
+        const skipped = result.skipped
+            ? " Skipped " + quantity(result.skipped, "state") + " with a single frame."
+            : "";
+        if (!result.changed)
+            return notify.info("The delay is already " + formatDelay(delay) + " ticks." + skipped);
+        pushUpdate(result.dmi, "Set delay of " + quantity(result.changed, "state"));
+        notify.info(
+            "Set the delay of " +
+                quantity(result.changed, "state") +
+                " to " +
+                formatDelay(delay) +
+                " ticks." +
+                skipped
+        );
     }
 
     function insert(states: DmiState[], verb = "Add") {
@@ -167,7 +237,7 @@ export const StateList: React.FC<StateListProps> = ({
                                 insert([
                                     stateWithFrame(
                                         "new state",
-                                        DmiState.empty_frame(dmi.width, dmi.height)
+                                        DmiState.emptyFrame(dmi.width, dmi.height)
                                     )
                                 ])
                             }
@@ -185,6 +255,13 @@ export const StateList: React.FC<StateListProps> = ({
             >
                 {!readOnly && (
                     <>
+                        <button
+                            disabled={!selected.length}
+                            title="Set the delay of every frame in the selected states"
+                            onClick={() => void setDelay()}
+                        >
+                            Delay…
+                        </button>
                         <IconButton
                             icon="arrow-left"
                             label="Move states earlier"
@@ -258,20 +335,7 @@ export const StateList: React.FC<StateListProps> = ({
                                 displayValue={
                                     (state.name || "(unnamed)") + (state.movement ? " [M]" : "")
                                 }
-                                onChange={
-                                    readOnly
-                                        ? undefined
-                                        : name => {
-                                              const renamed = state.clone();
-                                              renamed.name = name;
-                                              update(
-                                                  dmi.states.map((item, index) =>
-                                                      i === index ? renamed : item
-                                                  ),
-                                                  "Rename state"
-                                              );
-                                          }
-                                }
+                                onChange={readOnly ? undefined : name => void rename(i, name)}
                             />
                             {(counts.get(stateKey(state)) ?? 0) > 1 && (
                                 <span
@@ -295,7 +359,27 @@ export const StateList: React.FC<StateListProps> = ({
                 clipboard={clipboard}
                 count={selected.length}
                 readOnly={readOnly}
-                remove={remove}
+                remove={() => void deleteSelected()}
+                extra={[
+                    ...(readOnly
+                        ? []
+                        : [
+                              {
+                                  label: "Set Delay…",
+                                  disabled: !selected.length,
+                                  onClick: () => void setDelay()
+                              }
+                          ]),
+                    ...(dreamLens
+                        ? [
+                              {
+                                  label: "Find Usages in Code",
+                                  disabled: selected.length !== 1,
+                                  onClick: () => findUsages(dmi.states[selected[0]]?.name)
+                              }
+                          ]
+                        : [])
+                ]}
             />
         </section>
     );

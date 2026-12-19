@@ -1,15 +1,19 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useGlobalHandler } from "./useHelpers";
+import { isTextEntry, shortcutLetter } from "./clipboardLogic";
 
-export function editingText(event: Event) {
-    return event
-        .composedPath()
-        .some(
-            node =>
-                node instanceof HTMLElement &&
-                (node.isContentEditable ||
-                    node.matches("input, textarea, select, [role='textbox']"))
-        );
+export function editingText(event: Event, forClipboard = false) {
+    return event.composedPath().some(
+        node =>
+            node instanceof HTMLElement &&
+            ((!forClipboard && node instanceof HTMLSelectElement) ||
+                isTextEntry({
+                    tagName: node.tagName,
+                    type: node instanceof HTMLInputElement ? node.type : undefined,
+                    isContentEditable: node.isContentEditable,
+                    role: node.getAttribute("role")
+                }))
+    );
 }
 
 type SelectionKey = string | number;
@@ -55,11 +59,11 @@ export function useSelection(
         }
     }
 
-    useGlobalHandler<KeyboardEvent>(
+    useGlobalHandler(
         "keydown",
         event => {
             if (event.defaultPrevented || editingText(event)) return;
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+            if ((event.ctrlKey || event.metaKey) && shortcutLetter(event) === "a") {
                 event.preventDefault();
                 replace(order);
             } else if (event.key === "Delete" && selected.length && remove && !event.repeat) {
@@ -118,6 +122,7 @@ export function BatchBar({
 }
 
 type MenuPosition = { x: number; y: number; anchor: HTMLElement | null };
+type MenuItem = { label: string; onClick: () => void; disabled?: boolean };
 
 export function useSelectionMenu(selection: Selection) {
     const [position, setPosition] = useState<MenuPosition | null>(null);
@@ -151,7 +156,8 @@ export function SelectionMenu({
     count,
     readOnly,
     remove,
-    frames
+    frames,
+    extra = []
 }: {
     position: MenuPosition | null;
     close: () => void;
@@ -160,6 +166,7 @@ export function SelectionMenu({
     readOnly: boolean;
     remove: () => void;
     frames?: boolean;
+    extra?: MenuItem[];
 }) {
     const menu = useRef<HTMLDivElement>(null);
     const items = () =>
@@ -240,6 +247,16 @@ export function SelectionMenu({
                     </button>
                 </>
             )}
+            {extra.map(item => (
+                <button
+                    key={item.label}
+                    role="menuitem"
+                    disabled={item.disabled}
+                    onClick={() => finish(item.onClick)}
+                >
+                    {item.label}
+                </button>
+            ))}
         </div>
     );
 }

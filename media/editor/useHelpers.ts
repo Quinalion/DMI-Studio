@@ -1,13 +1,12 @@
 import { DependencyList, useEffect } from "react";
 
-export const useGlobalHandler = <T = Event>(
-    name: string,
-    handler: (evt: T) => void,
+export function useGlobalHandler<K extends keyof WindowEventMap>(
+    name: K,
+    handler: (event: WindowEventMap[K]) => void,
     deps: DependencyList = []
-) => {
+) {
     useEffect(() => {
-        const l = (evt: Event) => handler(evt as unknown as T);
-        window.addEventListener(name, l);
-        return () => window.removeEventListener(name, l);
+        window.addEventListener(name, handler);
+        return () => window.removeEventListener(name, handler);
     }, deps);
-};
+}

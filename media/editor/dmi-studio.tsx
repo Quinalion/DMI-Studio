@@ -2,12 +2,15 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./dmi-studio.css";
 import { Dirs, Dmi, DmiState } from "../../shared/dmi";
-import { MessageType, ReadyResponseMessage } from "../../shared/messaging";
+import { MessageType, ReadyResponseMessage, RevealTarget } from "../../shared/messaging";
+import { findRevealState, revealCell } from "../../shared/reveal";
 import { StateDetailView } from "./detailView";
 import { StateList } from "./listView";
 import { CommitInput, IconButton } from "./components";
 import { CompareView, Comparison } from "./compareView";
 import { listen, messageHandler, session } from "./state";
+import { findUsages, notify } from "./host";
+import { CellReveal } from "./frameGrid";
 
 const directions = [Dirs.SOUTH, Dirs.WEST, Dirs.NORTH, Dirs.EAST];
 const directionNames = ["South", "West", "North", "East"];
@@ -23,8 +26,12 @@ function Editor() {
     const [search, setSearch] = useState("");
     const [checkerboard, setCheckerboard] = useState(false);
     const [sortRequested, setSortRequested] = useState(false);
+    const [dreamLens, setDreamLens] = useState(false);
+    const [pendingReveal, setPendingReveal] = useState<RevealTarget & { token: number }>();
+    const [cellReveal, setCellReveal] = useState<CellReveal & { stateId: string }>();
 
     function open(id: string | null) {
+        setCellReveal(undefined);
         setOpenState(id);
         session.save({ openStateId: id });
     }
@@ -42,7 +49,11 @@ function Editor() {
         }
 
         const unlisten = listen(message => {
-            if (message.type === MessageType.SortEvent) {
+            if (message.type === MessageType.IntegrationEvent) {
+                setDreamLens(message.dreamLens);
+            } else if (message.type === MessageType.RevealStateEvent) {
+                setPendingReveal({ ...message.reveal, token: Date.now() });
+            } else if (message.type === MessageType.SortEvent) {
                 open(null);
                 setSortRequested(true);
             } else if (message.type === MessageType.DocumentChangedEvent) {
@@ -58,10 +69,12 @@ function Editor() {
         });
 
         async function initialize() {
-            const { input, defaultZoom } = await messageHandler.sendRequest<ReadyResponseMessage>({
-                type: MessageType.ReadyRequest
-            });
+            const { input, defaultZoom, dreamLens, reveal } =
+                await messageHandler.sendRequest<ReadyResponseMessage>({
+                    type: MessageType.ReadyRequest
+                });
             if (!alive) return;
+            setDreamLens(!!dreamLens);
             const saved = session.read();
             setZoom(Math.max(1, saved.zoom ?? defaultZoom));
             if (input.mode === "comparison") {
@@ -81,6 +94,7 @@ function Editor() {
                 setDmi(initial);
                 const id = saved.openStateId;
                 open(typeof id === "number" ? initial.states[id]?.id ?? null : id ?? null);
+                if (reveal) setPendingReveal({ ...reveal, token: Date.now() });
             }
         }
         void initialize().catch(report);
@@ -89,6 +103,22 @@ function Editor() {
             unlisten();
         };
     }, []);
+
+    useEffect(() => {
+        if (!dmi || !pendingReveal) return;
+        setPendingReveal(undefined);
+        const index = findRevealState(dmi.states, pendingReveal);
+        if (index < 0) {
+            notify.warn('This DMI has no state named "' + pendingReveal.state + '".');
+            return;
+        }
+        const state = dmi.states[index];
+        open(state.id);
+        const cell = revealCell(state, pendingReveal.dir, pendingReveal.frame);
+        setCellReveal(
+            cell === undefined ? undefined : { stateId: state.id, cell, token: pendingReveal.token }
+        );
+    }, [dmi, pendingReveal]);
 
     function update(next: Dmi, label: string) {
         if (readOnly) return;
@@ -223,6 +253,20 @@ function Editor() {
                 {dmi && (
                     <>
                         {readOnly && <span className="readOnly">Read only</span>}
+                        {dreamLens && (
+                            <button
+                                className="findUsagesAction"
+                                title={
+                                    current
+                                        ? "Find DM code that uses this state (SS13 DreamLens)"
+                                        : "Find DM code that uses this DMI (SS13 DreamLens)"
+                                }
+                                onClick={() => findUsages(current?.name)}
+                            >
+                                <span className="codicon codicon-references" aria-hidden="true" />{" "}
+                                Find Usages
+                            </button>
+                        )}
                         <button
                             className="compareAction"
                             onClick={() =>
@@ -243,6 +287,8 @@ function Editor() {
                     state={current}
                     readOnly={readOnly}
                     pushUpdate={updateState}
+                    dreamLens={dreamLens}
+                    reveal={cellReveal?.stateId === current.id ? cellReveal : undefined}
                 />
             ) : (
                 dmi && (
@@ -256,6 +302,7 @@ function Editor() {
                         onOpen={open}
                         sortRequested={sortRequested}
                         consumeSortRequest={() => setSortRequested(false)}
+                        dreamLens={dreamLens}
                     />
                 )
             )}

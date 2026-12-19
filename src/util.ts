@@ -1,8 +1,9 @@
+const nonceLength = 32;
+const nonceCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
 export function getNonce() {
     let text = "";
-    const possible = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    for (let i = 0; i < 32; i++) {
-        text += possible.charAt(Math.floor(Math.random() * possible.length));
-    }
+    for (let i = 0; i < nonceLength; i++)
+        text += nonceCharacters.charAt(Math.floor(Math.random() * nonceCharacters.length));
     return text;
 }

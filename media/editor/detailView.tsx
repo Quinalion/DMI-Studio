@@ -1,7 +1,16 @@
-import React from "react";
+import React, { useRef } from "react";
 import { DmiState, Dirs } from "../../shared/dmi";
-import { FrameGrid } from "./frameGrid";
 import { CommitInput, SpriteImage } from "./components";
+import {
+    commonDelay,
+    formatDelay,
+    parseDelay,
+    setAllDelays,
+    setFrameDelay,
+    singleFrameMessage
+} from "../../shared/delay";
+import { changedMessage, confirmStateChange, notify } from "./host";
+import { CellReveal, FrameGrid } from "./frameGrid";
 
 const previewDirections = [
     Dirs.NORTHWEST,
@@ -18,12 +27,19 @@ const previewDirections = [
 export function StateDetailView({
     state,
     readOnly,
-    pushUpdate
+    pushUpdate,
+    dreamLens = false,
+    reveal
 }: {
     state: DmiState;
     readOnly: boolean;
     pushUpdate: (state: DmiState, label: string) => void;
+    dreamLens?: boolean;
+    reveal?: CellReveal;
 }) {
+    const latest = useRef(state);
+    latest.current = state;
+
     function edit(label: string, change: (next: DmiState) => void) {
         if (readOnly) return;
         const next = state.clone();
@@ -36,16 +52,34 @@ export function StateDetailView({
         if (Number.isSafeInteger(count) && count > 0) apply(count);
     }
 
-    function updateDelay(index: number, value: string) {
-        const delay = Number(value);
-        if (!value.trim() || !Number.isFinite(delay)) return;
-        if ((state.delays[index] ?? 1) === Math.abs(delay)) return;
-        edit("Change frame delay", next => {
-            next.delays = Array.from({ length: state.framecount }, (_, i) =>
-                i === index ? Math.abs(delay) : state.delays[i] ?? 1
-            );
+    async function rename(name: string) {
+        if (name === state.name) return;
+        const before = state;
+        if (!(await confirmStateChange("rename", [state.name], dreamLens))) return;
+        if (latest.current !== before) return notify.warn(changedMessage);
+        edit("Rename state", next => {
+            next.name = name;
         });
     }
+
+    function changeDelay(
+        value: string,
+        change: (delay: number) => DmiState | undefined,
+        label: string
+    ) {
+        if (readOnly) return;
+        const delay = parseDelay(value);
+        if (typeof delay === "string") return notify.warn(delay);
+        const next = change(delay);
+        if (next) pushUpdate(next, label);
+    }
+
+    function updateDelay(index: number, value: string) {
+        changeDelay(value, delay => setFrameDelay(state, index, delay), "Change frame delay");
+    }
+
+    const shared = commonDelay(state);
+    const { animated } = state;
 
     return (
         <section>
@@ -59,11 +93,7 @@ export function StateDetailView({
                         label="State name"
                         value={state.name}
                         readOnly={readOnly}
-                        onChange={name =>
-                            edit("Rename state", next => {
-                                next.name = name;
-                            })
-                        }
+                        onChange={name => void rename(name)}
                     />
                 </label>
                 <label className="field">
@@ -73,7 +103,7 @@ export function StateDetailView({
                         value={state.dirs}
                         onChange={event => {
                             const value = Number(event.target.value);
-                            edit("Change directions", next => next.set_dirs(value));
+                            edit("Change directions", next => next.setDirs(value));
                         }}
                     >
                         <option value={1}>1</option>
@@ -92,8 +122,27 @@ export function StateDetailView({
                         onChange={value =>
                             editCount(value, count => {
                                 if (count !== state.framecount)
-                                    edit("Change frame count", next => next.set_framecount(count));
+                                    edit("Change frame count", next => next.setFramecount(count));
                             })
+                        }
+                    />
+                </label>
+                <label className="field" title={animated ? undefined : singleFrameMessage}>
+                    Delay for all frames
+                    <CommitInput
+                        label="Delay for all frames, in ticks"
+                        className="numberInput"
+                        inputMode="decimal"
+                        readOnly={readOnly}
+                        disabled={!animated}
+                        placeholder={animated ? "mixed" : "–"}
+                        value={animated && shared !== undefined ? formatDelay(shared) : ""}
+                        onChange={value =>
+                            changeDelay(
+                                value,
+                                delay => setAllDelays(state, delay),
+                                "Change delay of all frames"
+                            )
                         }
                     />
                 </label>
@@ -176,6 +225,7 @@ export function StateDetailView({
                 readOnly={readOnly}
                 update={pushUpdate}
                 updateDelay={updateDelay}
+                reveal={reveal}
             />
         </section>
     );

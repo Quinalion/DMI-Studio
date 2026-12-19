@@ -5,7 +5,6 @@ export function range(length: number) {
     return Array.from({ length }, (_, i) => i);
 }
 
-// Insert the selected items, in document order, at an original list boundary.
 export function moveBefore(length: number, selected: number[], before: number) {
     const all = range(length);
     const group = new Set(selected);
@@ -26,8 +25,9 @@ export function reorderColumns(state: DmiState, order: number[]) {
     const next = state.clone();
     const cells = order.flatMap(t => range(state.dirs).map(d => t * state.dirs + d));
     next.frames = cells.map(i => state.frames[i]);
-    if (state.delays.length) next.delays = order.map(i => state.delays[i] ?? 1);
-    if (state.hotspots) next.hotspots = order.map(i => state.hotspots![i]);
+    if (state.delays.length) next.delays = order.map(i => state.delayAt(i));
+    const hotspots = state.hotspots;
+    if (hotspots) next.hotspots = order.map(i => hotspots[i]);
     return next;
 }
 
@@ -50,7 +50,7 @@ export function shiftPixels(frame: Image, dx: number, dy: number) {
     return new Image(width, height, shifted, { components: 3, alpha: 1, bitDepth: 8 });
 }
 
-export type FramePosition = { time: number; dir: number };
+type FramePosition = { time: number; dir: number };
 export type FrameCell = FramePosition & { png: string };
 export type FrameImage = FramePosition & { image: Image };
 

@@ -8,13 +8,28 @@ export const enum MessageType {
     ClipboardRead,
     ClipboardWrite,
     ClipboardResult,
-    ClipboardSuccess,
+    Info,
     Alert,
     SortEvent,
-    CompareRequest
+    CompareRequest,
+    Warning,
+    IntegrationEvent,
+    RevealStateEvent,
+    FindUsagesRequest,
+    ConfirmStateChange,
+    ConfirmResult,
+    DelayPrompt,
+    DelayPromptResult
 }
 
-export interface WebviewMessage<T> {
+export interface RevealTarget {
+    state: string;
+    movement?: boolean;
+    dir?: number;
+    frame?: number;
+}
+
+interface WebviewMessage<T> {
     messageId: number;
     inReplyTo?: number;
     body: T;
@@ -30,9 +45,11 @@ export interface ReadyResponseMessage {
     type: MessageType.ReadyResponse;
     input: EditorInput;
     defaultZoom: number;
+    dreamLens?: boolean;
+    reveal?: RevealTarget;
 }
 
-export interface DocumentChangedEventMessage {
+interface DocumentChangedEventMessage {
     type: MessageType.DocumentChangedEvent;
     snapshot: DmiSnapshot;
 }
@@ -43,20 +60,36 @@ export interface ClipboardResult {
     error?: string;
 }
 
+export interface ConfirmResult {
+    type: MessageType.ConfirmResult;
+    proceed: boolean;
+}
+
+export interface DelayPromptResult {
+    type: MessageType.DelayPromptResult;
+    delay?: number;
+}
+
 export type ToWebviewMessage =
     | ReadyResponseMessage
     | DocumentChangedEventMessage
     | ClipboardResult
-    | { type: MessageType.SortEvent };
+    | { type: MessageType.SortEvent }
+    | { type: MessageType.IntegrationEvent; dreamLens: boolean }
+    | { type: MessageType.RevealStateEvent; reveal: RevealTarget }
+    | ConfirmResult
+    | DelayPromptResult;
 
 export type FromWebviewMessage =
     | { type: MessageType.ReadyRequest }
     | { type: MessageType.EditEvent; data: DmiData; label: string }
     | { type: MessageType.ClipboardRead }
     | { type: MessageType.ClipboardWrite; text: string }
-    | { type: MessageType.ClipboardSuccess; text: string }
-    | { type: MessageType.Alert; text: string }
-    | { type: MessageType.CompareRequest };
+    | { type: MessageType.Info | MessageType.Warning | MessageType.Alert; text: string }
+    | { type: MessageType.CompareRequest }
+    | { type: MessageType.FindUsagesRequest; state?: string }
+    | { type: MessageType.ConfirmStateChange; action: "rename" | "delete"; names: string[] }
+    | { type: MessageType.DelayPrompt; value: string; count: number };
 
 export type ExtensionHostMessageHandler = MessageHandler<ToWebviewMessage, FromWebviewMessage>;
 
@@ -98,4 +131,8 @@ export class MessageHandler<TTo, TFrom> {
             });
         }
     }
+}
+
+export function errorMessage(error: unknown) {
+    return error instanceof Error ? error.message : String(error);
 }

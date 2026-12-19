@@ -1,37 +1,23 @@
 import * as vscode from "vscode";
 
-export function disposeAll(disposables: vscode.Disposable[]): void {
-    while (disposables.length) {
-        const item = disposables.pop();
-        if (item) {
-            item.dispose();
-        }
-    }
+function disposeAll(disposables: vscode.Disposable[]) {
+    while (disposables.length) disposables.pop()?.dispose();
 }
 
 export abstract class Disposable {
-    private _isDisposed = false;
+    private isDisposed = false;
 
-    protected _disposables: vscode.Disposable[] = [];
+    protected disposables: vscode.Disposable[] = [];
 
-    public dispose(): any {
-        if (this._isDisposed) {
-            return;
-        }
-        this._isDisposed = true;
-        disposeAll(this._disposables);
+    public dispose() {
+        if (this.isDisposed) return;
+        this.isDisposed = true;
+        disposeAll(this.disposables);
     }
 
-    protected _register<T extends vscode.Disposable>(value: T): T {
-        if (this._isDisposed) {
-            value.dispose();
-        } else {
-            this._disposables.push(value);
-        }
+    protected track<T extends vscode.Disposable>(value: T): T {
+        if (this.isDisposed) value.dispose();
+        else this.disposables.push(value);
         return value;
-    }
-
-    protected get isDisposed(): boolean {
-        return this._isDisposed;
     }
 }

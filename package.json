@@ -1,8 +1,8 @@
 {
     "name": "dmi-studio",
     "displayName": "DMI Studio",
-    "description": "Edit BYOND sprites, reorder animations and work with groups of DMI states and frames.",
-    "version": "1.0.3",
+    "description": "Group editing of DMI states and frames, animation reordering, pixel shifting and sprite diffs for BYOND, in desktop VS Code.",
+    "version": "1.1.0",
     "publisher": "quinethor",
     "contributors": [
         {
@@ -72,6 +72,11 @@
                     "type": "integer",
                     "default": 2,
                     "description": "Default zoom level for DMI Studio"
+                },
+                "DMI-Studio.dreamLens.confirmStateChanges": {
+                    "type": "boolean",
+                    "default": true,
+                    "markdownDescription": "When [SS13 DreamLens](https://github.com/horizon-dev-team/ss13-dreamlens) is installed, ask before renaming or deleting a state and offer to find its usages in DM code first."
                 }
             }
         },
@@ -79,6 +84,11 @@
             {
                 "command": "DMI-Studio.new",
                 "title": "Create DMI File",
+                "category": "DMI Studio"
+            },
+            {
+                "command": "DMI-Studio.newInFolder",
+                "title": "New DMI File Here",
                 "category": "DMI Studio"
             },
             {
@@ -91,13 +101,56 @@
                 "command": "DMI-Studio.compare",
                 "title": "Compare DMI Files",
                 "category": "DMI Studio"
+            },
+            {
+                "command": "DMI-Studio.openState",
+                "title": "Open DMI State",
+                "category": "DMI Studio"
+            },
+            {
+                "command": "DMI-Studio.findUsages",
+                "title": "Find Usages in Code",
+                "category": "DMI Studio",
+                "icon": "$(references)",
+                "enablement": "dmiStudio.dreamLensAvailable"
             }
         ],
         "menus": {
             "explorer/context": [
                 {
+                    "command": "DMI-Studio.newInFolder",
+                    "when": "explorerResourceIsFolder",
+                    "group": "navigation@9"
+                },
+                {
                     "command": "DMI-Studio.compare",
                     "when": "resourceExtname == .dmi",
+                    "group": "navigation"
+                },
+                {
+                    "command": "DMI-Studio.findUsages",
+                    "when": "resourceExtname == .dmi && dmiStudio.dreamLensAvailable",
+                    "group": "navigation"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "DMI-Studio.newInFolder",
+                    "when": "false"
+                },
+                {
+                    "command": "DMI-Studio.openState",
+                    "when": "false"
+                },
+                {
+                    "command": "DMI-Studio.findUsages",
+                    "when": "dmiStudio.dreamLensAvailable && activeCustomEditorId == DMI-Studio.editor"
+                }
+            ],
+            "editor/title": [
+                {
+                    "command": "DMI-Studio.findUsages",
+                    "when": "dmiStudio.dreamLensAvailable && activeCustomEditorId == DMI-Studio.editor && resourceScheme == file",
                     "group": "navigation"
                 }
             ]
@@ -106,7 +159,7 @@
     "scripts": {
         "vscode:prepublish": "tsc --noEmit && node .esbuild.config.js --minify",
         "compile": "tsc -noEmit && node .esbuild.config.js",
-        "lint": "eslint src --ext ts",
+        "lint": "eslint src shared media tests --ext ts,tsx",
         "watch": "node .esbuild.config.js --watch",
         "test": "jest",
         "package": "vsce package --no-dependencies"

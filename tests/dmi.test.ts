@@ -3,6 +3,7 @@ import { Dmi, DmiState, frameUrl, loadRgba, splitImage } from "../shared/dmi";
 import { encodePng } from "@lunapaint/png-codec";
 import { expect, test } from "@jest/globals";
 import { resolve } from "path";
+import { defined } from "./defined";
 
 test("basic DMI creation", () => {
     const test_dmi = new Dmi(32, 32);
@@ -40,9 +41,9 @@ test("non-square DMI parsing", async () => {
 test("binary snapshots preserve RGBA and DMI metadata through save and reopen", async () => {
     const dmi = new Dmi(2, 1);
     const state = new DmiState('test "a" = "b" \\');
-    const first = DmiState.empty_frame(2, 1);
+    const first = DmiState.emptyFrame(2, 1);
     first.setPixelXY(0, 0, [12, 34, 56, 0]);
-    const second = DmiState.empty_frame(2, 1);
+    const second = DmiState.emptyFrame(2, 1);
     second.setPixelXY(0, 0, [123, 234, 32, 255]);
     state.frames = [first, second];
     state.delays = [0.5, 2];
@@ -82,7 +83,7 @@ test("first undo and redo reuse unchanged states even when names and pixels matc
 test("resize keeps identity and undo restores changed pixels without reusing stale previews", () => {
     const dmi = new Dmi(1, 1);
     const state = new DmiState("idle");
-    state.frames = [DmiState.empty_frame(1, 1)];
+    state.frames = [DmiState.emptyFrame(1, 1)];
     dmi.states = [state];
     const snapshot = dmi.toData();
     dmi.resize(2, 2);
@@ -115,7 +116,7 @@ test("a PNG sheet with its own description still splits into row-major sprites",
     );
     const source = await Dmi.readImage(data);
     expect(source.dmi).toBeUndefined();
-    expect(splitImage(source.image!, 1, 1).frames.map(frame => frame.getPixelXY(0, 0)[0])).toEqual([
-        10, 20, 30, 40
-    ]);
+    expect(
+        splitImage(defined(source.image), 1, 1).frames.map(frame => frame.getPixelXY(0, 0)[0])
+    ).toEqual([10, 20, 30, 40]);
 });

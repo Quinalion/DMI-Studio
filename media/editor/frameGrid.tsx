@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { DmiState, DirNames, frameBlob, loadRgba } from "../../shared/dmi";
 import {
     captureFrames,
@@ -15,12 +15,16 @@ import { copyFrame, quantity, pastedImages, useBatchClipboard } from "./clipboar
 import { useGlobalHandler } from "./useHelpers";
 import { EditableField, IconButton, SpriteImage } from "./components";
 import { useReorder } from "./reorder";
+import { formatDelay, singleFrameMessage } from "../../shared/delay";
+
+export type CellReveal = { cell: number; token: number };
 
 interface Props {
     state: DmiState;
     readOnly: boolean;
     update: (state: DmiState, label: string) => void;
     updateDelay: (i: number, value: string) => void;
+    reveal?: CellReveal;
 }
 
 const arrows = [
@@ -30,7 +34,7 @@ const arrows = [
     { key: "ArrowDown", label: "Down", icon: "arrow-down", dx: 0, dy: 1 }
 ];
 
-export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
+export function FrameGrid({ state, readOnly, update, updateDelay, reveal }: Props) {
     const times = range(state.framecount);
     const directions = range(state.dirs);
     const order = directions.flatMap(dir => times.map(time => time * state.dirs + dir));
@@ -46,9 +50,21 @@ export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
     const menu = useSelectionMenu(selection);
     const reorder = useReorder(times, move, "timeline");
 
+    useEffect(() => {
+        if (!reveal || reveal.cell >= state.frames.length) return;
+        selection.replace([reveal.cell]);
+        requestAnimationFrame(() => {
+            const element = document.querySelector<HTMLElement>(
+                '.frameGrid [data-selection-index="' + reveal.cell + '"]'
+            );
+            element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            element?.focus({ preventScroll: true });
+        });
+    }, [reveal?.token]);
+
     function clear(verb = "Clear") {
         const next = state.clone();
-        const blank = DmiState.empty_frame(state.width, state.height);
+        const blank = DmiState.emptyFrame(state.width, state.height);
         for (const i of selected) putFrame(next, i, blank);
         update(next, verb + " " + quantity(selected.length, "cell"));
     }
@@ -62,11 +78,10 @@ export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
     function move(group: number[], boundary: number) {
         const order = moveBefore(state.framecount, group, boundary);
         if (order.every((value, i) => value === i)) return;
-        const positions = new Map(order.map((time, i) => [time, i]));
         update(reorderColumns(state, order), "Move frame columns");
         selection.replace(
             selected.map(
-                i => positions.get(Math.floor(i / state.dirs))! * state.dirs + (i % state.dirs)
+                i => order.indexOf(Math.floor(i / state.dirs)) * state.dirs + (i % state.dirs)
             )
         );
     }
@@ -75,7 +90,7 @@ export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
         selection.replace(directions.map(dir => time * state.dirs + dir));
     }
 
-    useGlobalHandler<KeyboardEvent>(
+    useGlobalHandler(
         "keydown",
         event => {
             if (
@@ -140,7 +155,7 @@ export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
                 (max, target) => Math.max(max, Math.floor(target.target / next.dirs) + 1),
                 next.framecount
             );
-            if (count !== next.framecount) next.set_framecount(count);
+            if (count !== next.framecount) next.setFramecount(count);
             for (const { target, source } of targets) putFrame(next, target, cells[source].image);
             return {
                 count: targets.length,
@@ -238,14 +253,24 @@ export function FrameGrid({ state, readOnly, update, updateDelay }: Props) {
                         </button>
                     ))}
                     <div className="gridHeader">Delay</div>
-                    {times.map(time => (
-                        <EditableField
-                            key={time}
-                            className="gridHeader delay"
-                            value={String(state.delays[time] ?? 1)}
-                            onChange={readOnly ? undefined : value => updateDelay(time, value)}
-                        />
-                    ))}
+                    {times.map(time =>
+                        state.animated ? (
+                            <EditableField
+                                key={time}
+                                className="gridHeader delay"
+                                title={
+                                    "Delay in ticks" +
+                                    (readOnly ? "" : ". Double-click to change it.")
+                                }
+                                value={formatDelay(state.delayAt(time))}
+                                onChange={readOnly ? undefined : value => updateDelay(time, value)}
+                            />
+                        ) : (
+                            <div key={time} className="gridHeader delay" title={singleFrameMessage}>
+                                –
+                            </div>
+                        )
+                    )}
                     {directions.map(dir => (
                         <React.Fragment key={dir}>
                             <div className="gridHeader">{DirNames[dir]}</div>

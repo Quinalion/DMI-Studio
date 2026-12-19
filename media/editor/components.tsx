@@ -152,7 +152,10 @@ export function SpriteImage(
     const [src, setSrc] = useState<string>();
     const ref = useRef<HTMLImageElement>(null);
 
-    useEffect(() => whenVisible(ref.current!, () => setVisible(true)), []);
+    useEffect(() => {
+        const image = ref.current;
+        if (image) return whenVisible(image, () => setVisible(true));
+    }, []);
     useEffect(() => {
         if (!visible) return;
         let cancelled = false;

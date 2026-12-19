@@ -182,8 +182,13 @@ input:read-only {
     min-width: 5ch;
 }
 
-.compareAction {
+.compareAction,
+.findUsagesAction {
     margin-inline-start: auto;
+}
+
+.findUsagesAction + .compareAction {
+    margin-inline-start: 0;
 }
 
 .batchBar {

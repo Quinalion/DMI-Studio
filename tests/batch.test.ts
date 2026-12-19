@@ -22,7 +22,7 @@ function fixture() {
         [5, 6]
     ];
     for (const i of range(12)) {
-        const image = DmiState.empty_frame(3, 2);
+        const image = DmiState.emptyFrame(3, 2);
         image.setPixelXY(0, 0, [i, 90, 10, 255]);
         putFrame(state, i, image);
     }
@@ -105,7 +105,7 @@ test("single image fills selection and equally sized groups map in display order
 
 test("PNG sheets preserve rows when directions fit and extend a single direction in tile order", () => {
     const state = fixture();
-    const sheet = DmiState.empty_frame(6, 4);
+    const sheet = DmiState.emptyFrame(6, 4);
     [11, 22, 33, 44].forEach((value, i) => {
         sheet.setPixelXY((i % 2) * 3, Math.floor(i / 2) * 2, [value, 0, 0, 255]);
     });
@@ -113,17 +113,17 @@ test("PNG sheets preserve rows when directions fit and extend a single direction
     expect(cells.map(cell => cell.image.getPixelXY(0, 0)[0])).toEqual([11, 22, 33, 44]);
     expect(pasteTargets(state, cells, [5]).map(cell => cell.target)).toEqual([5, 9, 6, 10]);
     const single = fixture();
-    single.set_dirs(1);
+    single.setDirs(1);
     expect(
         pasteTargets(single, imageCells([sheet], single, [1]), [1]).map(cell => cell.target)
     ).toEqual([1, 2, 3, 4]);
-    expect(() => imageCells([DmiState.empty_frame(5, 4)], state, [5])).toThrow("multiples");
+    expect(() => imageCells([DmiState.emptyFrame(5, 4)], state, [5])).toThrow("multiples");
 });
 test("direction changes retain each animation column", () => {
     const state = fixture();
-    state.set_dirs(1);
+    state.setDirs(1);
     expect(state.frames.map(f => f.getPixelXY(0, 0)[0])).toEqual([0, 4, 8]);
-    state.set_dirs(8);
+    state.setDirs(8);
     expect(state.frames[16].getPixelXY(0, 0)[0]).toBe(8);
     expect(state.frames[17].getPixelXY(0, 0)[3]).toBe(0);
 });
