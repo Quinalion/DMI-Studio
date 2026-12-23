@@ -58,32 +58,40 @@ export function EditableField({
     displayValue,
     title,
     className,
-    onChange
+    onChange,
+    onClick,
+    editRequested = false,
+    onEditEnd
 }: {
     value: string;
     displayValue?: string;
     title?: string;
     className?: string;
     onChange?: (value: string) => void;
+    onClick?: (event: React.MouseEvent) => void;
+    editRequested?: boolean;
+    onEditEnd?: () => void;
 }) {
-    const [editing, setEditing] = useState(false);
+    const [doubleClicked, setDoubleClicked] = useState(false);
+    const editing = doubleClicked || editRequested;
     const input = useRef<HTMLInputElement>(null);
     const cancelled = useRef(false);
     function finish() {
         const draft = input.current?.value;
-        setEditing(false);
+        setDoubleClicked(false);
+        onEditEnd?.();
         if (!cancelled.current && draft !== undefined && draft !== value) onChange?.(draft);
     }
     return (
         <div
             className={className}
             title={title}
+            onClick={onClick}
             onDoubleClick={
                 onChange &&
                 (event => {
                     event.stopPropagation();
-                    cancelled.current = false;
-                    setEditing(true);
+                    setDoubleClicked(true);
                 })
             }
         >
@@ -94,7 +102,10 @@ export function EditableField({
                     ref={input}
                     defaultValue={value}
                     aria-label="Edit value"
-                    onFocus={event => event.target.select()}
+                    onFocus={event => {
+                        cancelled.current = false;
+                        event.target.select();
+                    }}
                     onClick={event => event.stopPropagation()}
                     onBlur={finish}
                     onKeyDown={event => {

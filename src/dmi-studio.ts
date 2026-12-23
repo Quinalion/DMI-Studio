@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { defaultFrameSize, Dmi, DmiSnapshot } from "../shared/dmi";
+import { Dmi } from "../shared/dmi";
 import {
     EditorInput,
     errorMessage,
@@ -11,6 +11,7 @@ import {
     ToWebviewMessage
 } from "../shared/messaging";
 import { Disposable } from "./dispose";
+import { DmiDocument, fileName, readSnapshot } from "./document";
 import { parseDelay } from "../shared/delay";
 import { defaultDmiSize, dmiFileName, freeDmiName, hasDmiExtension, parseDmiSize } from "./newDmi";
 import { locationKind, parseOpenStateArgs } from "./openState";
@@ -45,98 +46,6 @@ async function reportErrors(prefix: string, action: () => Promise<unknown>) {
         await action();
     } catch (error) {
         await vscode.window.showErrorMessage(prefix + String(error));
-    }
-}
-
-async function readSnapshot(uri: vscode.Uri): Promise<DmiSnapshot> {
-    if (uri.scheme === "untitled")
-        return { document: new Dmi(defaultFrameSize, defaultFrameSize).toData() };
-    const bytes = await vscode.workspace.fs.readFile(uri);
-    return { file: Uint8Array.from(bytes).buffer };
-}
-
-async function readEditorSnapshot(uri: vscode.Uri): Promise<DmiSnapshot> {
-    const snapshot = await readSnapshot(uri);
-    return "file" in snapshot
-        ? { document: (await Dmi.fromSnapshot(snapshot)).toData() }
-        : snapshot;
-}
-
-class DmiDocument extends Disposable implements vscode.CustomDocument {
-    static async create(uri: vscode.Uri, backupId?: string, readOnly = false) {
-        if (!readOnly && uri.scheme !== "untitled") {
-            readOnly = vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false;
-            if (!readOnly && !backupId) {
-                const stat = await vscode.workspace.fs.stat(uri);
-                readOnly = Boolean((stat.permissions ?? 0) & vscode.FilePermission.Readonly);
-            }
-        }
-        const snapshot = await readEditorSnapshot(backupId ? vscode.Uri.parse(backupId) : uri);
-        return new DmiDocument(uri, snapshot, readOnly);
-    }
-
-    private readonly changes = this.track(
-        new vscode.EventEmitter<{
-            label: string;
-            undo(): void;
-            redo(): void;
-        }>()
-    );
-    readonly onDidChange = this.changes.event;
-
-    private readonly resets = this.track(new vscode.EventEmitter<DmiSnapshot>());
-    readonly onDidReset = this.resets.event;
-
-    private constructor(
-        readonly uri: vscode.Uri,
-        private content: DmiSnapshot,
-        readonly readOnly: boolean
-    ) {
-        super();
-    }
-
-    get snapshot() {
-        return this.content;
-    }
-
-    edit(data: DmiSnapshot, label: string) {
-        if (this.readOnly) return;
-        const previous = this.content;
-        this.content = data;
-        this.changes.fire({
-            label,
-            undo: () => {
-                this.reset(previous);
-                void vscode.window.showInformationMessage("Undid: " + label);
-            },
-            redo: () => {
-                this.reset(data);
-                void vscode.window.showInformationMessage("Redid: " + label);
-            }
-        });
-    }
-
-    private reset(content: DmiSnapshot) {
-        this.content = content;
-        this.resets.fire(content);
-    }
-
-    async saveAs(target: vscode.Uri, cancellation: vscode.CancellationToken) {
-        if (this.readOnly) return;
-        const dmi = await Dmi.fromSnapshot(this.content);
-        const onDisk = await readSnapshot(target)
-            .then(snapshot => Dmi.fromSnapshot(snapshot))
-            .catch(() => undefined);
-        if (onDisk && dmi.isSame(onDisk)) return;
-        if (cancellation.isCancellationRequested) return;
-        const bytes = await dmi.getFileData();
-        if (!cancellation.isCancellationRequested)
-            await vscode.workspace.fs.writeFile(target, bytes);
-    }
-
-    async revert(cancellation: vscode.CancellationToken) {
-        const snapshot = await readEditorSnapshot(this.uri);
-        if (!cancellation.isCancellationRequested) this.reset(snapshot);
     }
 }
 
@@ -306,7 +215,7 @@ export class DmiEditorProvider
             return true;
         const enabled = vscode.workspace
             .getConfiguration(extensionNamespace)
-            .get<boolean>("dreamLens.confirmStateChanges", true);
+            .get<boolean>("dreamLens.confirmStateChanges", false);
         if (!enabled) return true;
         const shown = names.slice(0, listedNames).map(name => '"' + name + '"');
         const hidden = names.length - shown.length;
@@ -415,7 +324,15 @@ export class DmiEditorProvider
                 folder && vscode.Uri.joinPath(folder, freeDmiName(await this.namesIn(folder)))
         });
         if (!target || hasDmiExtension(target.path)) return target;
-        return target.with({ path: target.path + ".dmi" });
+        const named = target.with({ path: target.path + ".dmi" });
+        if (!(await exists(named))) return named;
+        const replace = "Replace";
+        const choice = await vscode.window.showWarningMessage(
+            fileName(named) + " already exists. Replace it with an empty DMI?",
+            { modal: true },
+            replace
+        );
+        return choice === replace ? named : undefined;
     }
 
     private activeEditor() {
@@ -480,16 +397,15 @@ export class DmiEditorProvider
             document?.snapshot ?? readSnapshot(original),
             readSnapshot(modified)
         ]);
-        const name = (uri: vscode.Uri) => uri.path.split("/").pop() || uri.toString();
         const panel = vscode.window.createWebviewPanel(
             extensionNamespace + ".comparison",
-            name(original) + " ↔ " + name(modified),
+            fileName(original) + " ↔ " + fileName(modified),
             vscode.ViewColumn.Active
         );
         this.setup(panel, () => ({
             mode: "comparison",
-            original: { name: name(original), snapshot: left },
-            modified: { name: name(modified), snapshot: right }
+            original: { name: fileName(original), snapshot: left },
+            modified: { name: fileName(modified), snapshot: right }
         }));
     }
 
@@ -590,7 +506,7 @@ export class DmiEditorProvider
     }
 
     saveCustomDocument(document: DmiDocument, cancellation: vscode.CancellationToken) {
-        return document.saveAs(document.uri, cancellation);
+        return document.save(cancellation);
     }
 
     saveCustomDocumentAs(
@@ -610,9 +526,8 @@ export class DmiEditorProvider
         context: vscode.CustomDocumentBackupContext,
         cancellation: vscode.CancellationToken
     ) {
-        await document.saveAs(context.destination, cancellation);
         return {
-            id: context.destination.toString(),
+            id: await document.backup(context.destination, cancellation),
             delete: () =>
                 Promise.resolve(vscode.workspace.fs.delete(context.destination)).catch(
                     () => undefined

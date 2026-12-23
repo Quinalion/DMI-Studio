@@ -2,7 +2,7 @@
     "name": "dmi-studio",
     "displayName": "DMI Studio",
     "description": "Group editing of DMI states and frames, animation reordering, pixel shifting and sprite diffs for BYOND, in desktop VS Code.",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "publisher": "quinethor",
     "contributors": [
         {
@@ -75,7 +75,7 @@
                 },
                 "DMI-Studio.dreamLens.confirmStateChanges": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "markdownDescription": "When [SS13 DreamLens](https://github.com/horizon-dev-team/ss13-dreamlens) is installed, ask before renaming or deleting a state and offer to find its usages in DM code first."
                 }
             }

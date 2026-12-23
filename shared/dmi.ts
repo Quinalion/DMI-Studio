@@ -59,6 +59,20 @@ function pixelsOf(image: Image) {
     return new Uint8Array(image.data.buffer, image.data.byteOffset, image.width * image.height * 4);
 }
 
+const latin1 = new TextDecoder("latin1");
+const byteOfCharacter = new Map(
+    Array.from({ length: 256 }, (_, byte) => [latin1.decode(Uint8Array.of(byte)), byte])
+);
+
+function decodeUtf8(text: string) {
+    const bytes = Uint8Array.from(text, character => byteOfCharacter.get(character) ?? 0);
+    try {
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+        return text;
+    }
+}
+
 async function decodeImage(bytes: Uint8Array, metadata = false) {
     const { image, metadata: chunks } = await decodePng(bytes, {
         force32: true,
@@ -70,9 +84,10 @@ async function decodeImage(bytes: Uint8Array, metadata = false) {
             chunk.keyword === "Description" &&
             chunk.text.startsWith("# BEGIN DMI")
     );
+    const text = description && "text" in description ? description.text : undefined;
     return {
         image: rgbaImage(image.width, image.height, image.data),
-        metadata: description && "text" in description ? description.text : undefined
+        metadata: text && description?.type !== "iTXt" ? decodeUtf8(text) : text
     };
 }
 
@@ -481,10 +496,13 @@ export class Dmi {
 
     static async parse(bytes: Uint8Array) {
         const source = await Dmi.readImage(bytes);
-        if (source.dmi) return source.dmi;
-        const dmi = new Dmi(source.image.width, source.image.height);
+        return source.dmi ?? Dmi.fromImage(source.image);
+    }
+
+    static fromImage(image: Image) {
+        const dmi = new Dmi(image.width, image.height);
         dmi.states = [new DmiState("png")];
-        dmi.states[0].frames = [source.image];
+        dmi.states[0].frames = [image];
         return dmi;
     }
 

@@ -120,3 +120,29 @@ test("a PNG sheet with its own description still splits into row-major sprites",
         splitImage(defined(source.image), 1, 1).frames.map(frame => frame.getPixelXY(0, 0)[0])
     ).toEqual([10, 20, 30, 40]);
 });
+
+test("DMI metadata that is not UTF-8 still opens", async () => {
+    const text =
+        '# BEGIN DMI\nversion = 4.0\n\twidth = 1\n\theight = 1\nstate = "caf?"\n\tdirs = 1\n\tframes = 1\n# END DMI\n';
+    const { data } = await encodePng(
+        { data: new Uint8Array(4), width: 1, height: 1 },
+        {
+            ancillaryChunks: [
+                { type: "tEXt", keyword: "Description", text: text.replace("?", "\u00e9") }
+            ]
+        }
+    );
+    expect((await Dmi.parse(data)).states[0].name).toBe("café");
+});
+
+test("state names outside ASCII survive repeated saves", async () => {
+    const names = ["тест", "café", "€ “x”", "猫"];
+    let dmi = new Dmi(1, 1);
+    dmi.states = names.map(name => {
+        const state = new DmiState(name);
+        state.frames = [DmiState.emptyFrame(1, 1)];
+        return state;
+    });
+    for (let i = 0; i < 3; i++) dmi = await Dmi.parse(await dmi.getFileData());
+    expect(dmi.states.map(state => state.name)).toEqual(names);
+});

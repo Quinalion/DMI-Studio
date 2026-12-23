@@ -21,7 +21,7 @@ Grab the latest `.vsix` from the Releases page of this repository. The extension
 ### Selection
 - Ctrl/Cmd-click toggles a state or frame, Shift-click selects a range.
 - Ctrl/Cmd+A selects everything in the current view. With a filter active, that means only the matches.
-- Double-click a sprite to open its state, or its name to rename it.
+- Double-click a sprite to open its state. Click a state's name twice to rename it, or use `Rename` in the context menu.
 
 ### Reordering states
 - Drag states onto the insertion line between cards, across rows too, or use the arrow buttons.
@@ -39,7 +39,7 @@ Grab the latest `.vsix` from the Releases page of this repository. The extension
 
 ### Viewing and comparing
 - Search, zoom, a checkerboard background, and a choice of preview direction. Duplicate state names are flagged in the list.
-- `Open With… > DMI Studio Preview` opens a file read-only.
+- `Open With… > DMI Preview` opens a file read-only.
 - `Compare` diffs two DMI files, marking added, removed, changed and reordered states. Click a sprite to see its frames and settings.
 
 Every group edit is a single undo step.
@@ -80,7 +80,7 @@ The whole selection goes to the clipboard as `text/plain`: a `DMI Studio clipboa
 When DreamLens is installed and enabled, DMI Studio adds two things:
 
 - **Find Usages.** It's in the editor toolbar and title bar, in the Explorer context menu for `.dmi` files, and as `Find Usages in Code` when you right-click a single state. It calls DreamLens's static search (`ss13studio.findUsages`) for the whole file or one state, and DreamLens lists the matches in a quick pick.
-- **A prompt before renaming or deleting a state.** DMI Studio asks before going ahead and offers a `Find Usages` button that opens the search instead. You can turn this off with the `DMI-Studio.dreamLens.confirmStateChanges` setting.
+- **An optional prompt before renaming or deleting a state.** It offers a `Find Usages` button that opens the search instead. It's off by default; turn it on with the `DMI-Studio.dreamLens.confirmStateChanges` setting.
 
 There's nothing to configure. DMI Studio checks for the `horizon-dev-team.ss13-dreamlens` extension and sets the `dmiStudio.dreamLensAvailable` context key, which also hides these items when DreamLens is missing or disabled.
 

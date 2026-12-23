@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { DmiState, Dirs, Dmi, loadRgba, splitImage, stateKey } from "../../shared/dmi";
 import { moveBefore, range, sortStateOrder } from "../../shared/batch";
 import { EditableField, IconButton, SpriteImage } from "./components";
@@ -66,6 +66,7 @@ export const StateList: React.FC<StateListProps> = ({
             latest.current.dmi === before.dmi &&
             latest.current.selected.join() === before.selected.join();
     }
+    const [renamingId, setRenamingId] = useState<string>();
     const menu = useSelectionMenu(selection);
     const reorder = useReorder(visible, move, "states");
 
@@ -105,6 +106,13 @@ export const StateList: React.FC<StateListProps> = ({
             dmi.states.map((item, index) => (i === index ? renamed : item)),
             "Rename state"
         );
+    }
+
+    function clickName(i: number, event: React.MouseEvent) {
+        const modified = event.ctrlKey || event.metaKey || event.shiftKey;
+        if (readOnly || modified || selected.length !== 1 || selected[0] !== i) return;
+        event.stopPropagation();
+        setRenamingId(dmi.states[i].id);
     }
 
     async function setDelay() {
@@ -336,6 +344,9 @@ export const StateList: React.FC<StateListProps> = ({
                                     (state.name || "(unnamed)") + (state.movement ? " [M]" : "")
                                 }
                                 onChange={readOnly ? undefined : name => void rename(i, name)}
+                                onClick={event => clickName(i, event)}
+                                editRequested={renamingId === state.id}
+                                onEditEnd={() => setRenamingId(undefined)}
                             />
                             {(counts.get(stateKey(state)) ?? 0) > 1 && (
                                 <span
@@ -364,6 +375,11 @@ export const StateList: React.FC<StateListProps> = ({
                     ...(readOnly
                         ? []
                         : [
+                              {
+                                  label: "Rename",
+                                  disabled: selected.length !== 1,
+                                  onClick: () => setRenamingId(dmi.states[selected[0]]?.id)
+                              },
                               {
                                   label: "Set Delay…",
                                   disabled: !selected.length,
